@@ -17,7 +17,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 SCHEMA_VERSION = 1
 GENESIS = hashlib.sha256(b"mcp-gateway audit log").hexdigest()
@@ -85,25 +85,42 @@ class Report:
     unfinished_calls: list[str] = field(default_factory=list[str])
 
 
+NOT_JSON = "not valid JSON"
+
+
+def parse_record(line: bytes) -> dict[str, Any] | str:
+    """A line's record, or why it isn't one. Valid JSON that isn't an object
+    is no line the gateway writes, so it counts as tampering too."""
+    try:
+        value = json.loads(line)
+    except ValueError:
+        return NOT_JSON
+    if not isinstance(value, dict):
+        return "not a log record (JSON, but not an object)"
+    return cast(dict[str, Any], value)
+
+
+def recovers(record: dict[str, Any] | str | None, torn: bytes) -> bool:
+    """Whether `record` is the `recovered` line the next start wrote for `torn`."""
+    if not isinstance(record, dict):
+        return False
+    return record.get("kind") == "recovered" and record.get("torn_line_sha256") == line_hash(torn)
+
+
 def verify_log(path: Path) -> Report:
     report = Report()
     raw = path.read_bytes().splitlines(keepends=True)
-    records: list[dict[str, Any] | None] = []
-    for line in raw:
-        try:
-            records.append(json.loads(line))
-        except ValueError:
-            records.append(None)
+    records = [parse_record(line) for line in raw]
     prev = GENESIS
     forwarded: dict[str, int] = {}
     for index, (line, record) in enumerate(zip(raw, records, strict=True)):
         number = index + 1
-        if record is None:
+        if isinstance(record, str):
             after = records[index + 1] if index + 1 < len(records) else None
-            if after and after.get("kind") == "recovered" and after.get("torn_line_sha256") == line_hash(line):
+            if record == NOT_JSON and recovers(after, line):
                 report.recoveries.append(f"line {number}: torn by a crash, recovered at the next start")
             else:
-                report.problems.append(f"line {number}: not valid JSON")
+                report.problems.append(f"line {number}: {record}")
         else:
             if record.get("prev") != prev:
                 report.problems.append(f"line {number}: chain broken (an earlier line was changed, added or removed)")

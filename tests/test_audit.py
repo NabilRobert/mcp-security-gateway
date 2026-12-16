@@ -89,6 +89,38 @@ def test_garbage_in_the_middle_is_tampering(tmp_path: Path) -> None:
     assert any("not valid JSON" in p for p in verify_chain(path))
 
 
+@pytest.mark.parametrize("line", [b"[]\n", b'"text"\n', b"42\n"], ids=["list", "string", "number"])
+def test_a_line_of_json_that_isnt_an_object_is_tampering(tmp_path: Path, line: bytes) -> None:
+    path = tmp_path / "a.jsonl"
+    write_log(path)
+    rows = lines(path)
+    rows[2] = line
+    path.write_bytes(b"".join(rows))
+    assert any("not a log record" in p for p in verify_chain(path))
+
+
+def test_a_broken_line_before_a_non_object_line_is_reported(tmp_path: Path) -> None:
+    """The verifier looks at the line after a broken one for a recovery record."""
+    path = tmp_path / "a.jsonl"
+    write_log(path)
+    rows = lines(path)
+    rows[1:3] = [b"not json at all\n", b"[]\n"]
+    path.write_bytes(b"".join(rows))
+    problems = verify_chain(path)
+    assert any("not valid JSON" in p for p in problems) and any("not a log record" in p for p in problems)
+
+
+async def test_the_gateway_starts_whatever_line_the_log_holds(tmp_path: Path) -> None:
+    """A log edit can't keep the gateway down (app.py: _serve)."""
+    config = make_config(tmp_path)
+    write_log(config.audit.path)
+    rows = lines(config.audit.path)
+    rows[1] = b"[]\n"
+    config.audit.path.write_bytes(b"".join(rows))
+    async with running_gateway(config, in_memory(FakeUpstream())) as base, httpx2.AsyncClient() as http:
+        assert (await http.get(f"{base}/healthz")).status_code == 200
+
+
 def test_a_forwarded_call_without_a_result_is_reported(tmp_path: Path) -> None:
     path = tmp_path / "a.jsonl"
     log = AuditLog(path, fsync=False)
