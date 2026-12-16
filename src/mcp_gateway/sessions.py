@@ -34,7 +34,8 @@ class SessionGuard:
             await self.app(scope, receive, send)
             return
         caller = user.caller_id
-        session = dict(scope.get("headers", [])).get(MCP_SESSION_ID_HEADER.encode(), b"").decode()
+        # Decoded as Starlette decodes headers, so any bytes are a (wrong) session id, not a crash.
+        session = dict(scope.get("headers", [])).get(MCP_SESSION_ID_HEADER.encode(), b"").decode("latin-1")
         if session and not route.may_use_session(session, caller):
             route.session_refused(caller)
             await PlainTextResponse("session not found", status_code=404)(scope, receive, send)

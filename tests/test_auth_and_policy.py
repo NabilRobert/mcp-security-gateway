@@ -196,3 +196,17 @@ async def test_another_callers_key_cant_use_a_session_over_http(gateway: Running
         )
     assert own.status_code == 200 and "echo" in own.text
     assert other.status_code == 404 and "echo" not in other.text
+
+
+async def test_a_session_header_that_isnt_utf8_is_an_unknown_session(gateway: RunningGateway) -> None:
+    async with httpx2.AsyncClient() as http:
+        response = await http.post(
+            gateway.url(),
+            headers=[
+                (b"mcp-session-id", b"\xff\xfe"),
+                (b"authorization", f"Bearer {KEY_A}".encode()),
+                *((name.encode(), value.encode()) for name, value in HEADERS.items()),
+            ],
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )
+    assert response.status_code == 404
