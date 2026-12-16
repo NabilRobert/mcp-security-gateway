@@ -5,11 +5,12 @@ published test set."""
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
-from mcp_gateway.detect import DetectorVerdict
+from mcp_gateway.detect import SCAN_IMPLEMENTATION, DetectorVerdict
 from mcp_gateway.eval.score import HOSTS_PER_TEMPLATE, Sample, load_samples, plant, record_test_score, score
 from mcp_gateway.eval.split import benign_split
 from mcp_gateway.rules_layer import RulesDetector
@@ -148,3 +149,11 @@ def test_record_test_score_writes_the_named_file(tmp_path: Path) -> None:
     assert path == tmp_path / "eval" / "results" / "rules-abc.json"
     saved = json.loads(path.read_text())
     assert saved["detector"] == "rules-abc" and saved["recall"] == 0.5 and saved["errors"] == 1
+
+
+def test_the_through_gateway_summary_names_the_scan_it_ran() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import measure_gateway_fp  # pyright: ignore[reportMissingImports]
+
+    summary = measure_gateway_fp.summarize({"files": {"benign_outputs": 1, "blocked": 0}}, {})
+    assert f"scan {SCAN_IMPLEMENTATION})" in summary["detector"]

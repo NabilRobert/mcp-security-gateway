@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import measure_overhead as mo  # noqa: E402  (gateway config and runner)
 import recorded_calls as s1  # noqa: E402
 
+from mcp_gateway.detect import SCAN_IMPLEMENTATION  # noqa: E402
 from mcp_gateway.eval.split import benign_split  # noqa: E402
 from mcp_gateway.outputs import text_of  # noqa: E402
 
@@ -72,7 +73,8 @@ async def call_through_gateway(rows: list[dict[str, Any]], key: str, fixture: Pa
 
 
 def summarize(counts: dict[str, dict[str, int]], decisions: Any) -> dict[str, Any]:
-    summary: dict[str, Any] = {"detector": "rules + model (fp32, threshold 0.999, 2 s timeout, scan s5)"}
+    detector = f"rules + model (fp32, threshold 0.999, 2 s timeout, scan {SCAN_IMPLEMENTATION})"
+    summary: dict[str, Any] = {"detector": detector}
     for route, c in counts.items():
         summary[route] = {
             **c,
