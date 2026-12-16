@@ -175,6 +175,12 @@ def test_cli_verify_log_exit_codes(tmp_path: Path) -> None:
     assert bad.exit_code == 1 and "the log was altered" in bad.stdout
 
 
+def test_cli_verify_log_says_when_it_cant_read_the_log(tmp_path: Path) -> None:
+    missing = CliRunner().invoke(cli, ["verify-log", str(tmp_path / "missing.jsonl")])
+    assert missing.exit_code == 2 and "can't read" in missing.stdout and missing.exception is not None
+    assert not isinstance(missing.exception, OSError)
+
+
 # --- the gateway side -------------------------------------------------------
 
 

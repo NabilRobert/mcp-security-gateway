@@ -48,8 +48,12 @@ def hash_key() -> None:
 
 @app.command("verify-log")
 def verify_log(path: Path) -> None:
-    """Check an audit log's hash chain. Exit 1 if it was altered."""
-    report = check_log(path)
+    """Check an audit log's hash chain. Exit 1 if it was altered, 2 if it can't be read."""
+    try:
+        report = check_log(path)
+    except OSError as exc:
+        typer.echo(f"can't read audit log {path}: {exc.strerror or exc}; check the path and its permissions")
+        raise typer.Exit(2) from exc
     for line in report.problems + report.recoveries + report.unfinished_calls:
         typer.echo(line)
     if report.problems:
