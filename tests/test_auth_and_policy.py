@@ -198,6 +198,28 @@ async def test_another_callers_key_cant_use_a_session_over_http(gateway: Running
     assert other.status_code == 404 and "echo" not in other.text
 
 
+async def test_a_repeated_session_header_cant_end_another_callers_session(gateway: RunningGateway) -> None:
+    """The SDK reads the first Mcp-Session-Id; the guard must judge that same one."""
+    async with httpx2.AsyncClient() as http:
+
+        async def open_session(key: str) -> str:
+            opened = await http.post(
+                gateway.url(), headers={**HEADERS, "Authorization": f"Bearer {key}"}, json=INITIALIZE
+            )
+            return opened.headers["mcp-session-id"]
+
+        victims, own = await open_session(KEY_A), await open_session(KEY_B)
+        both = [("mcp-session-id", victims), ("mcp-session-id", own)]
+        deleted = await http.delete(gateway.url(), headers=[*both, ("Authorization", f"Bearer {KEY_B}")])
+        still_there = await http.post(
+            gateway.url(),
+            headers={**HEADERS, "mcp-session-id": victims, "Authorization": f"Bearer {KEY_A}"},
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+        )
+    assert deleted.status_code == 400
+    assert still_there.status_code == 202
+
+
 async def test_a_session_header_that_isnt_utf8_is_an_unknown_session(gateway: RunningGateway) -> None:
     async with httpx2.AsyncClient() as http:
         response = await http.post(
