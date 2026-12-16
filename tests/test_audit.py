@@ -67,6 +67,20 @@ def test_tampering_breaks_the_chain(tmp_path: Path, tamper: str) -> None:
     assert verify_chain(path), f"{tamper} was not detected"
 
 
+def test_an_edit_to_the_last_line_goes_unnoticed(tmp_path: Path) -> None:
+    """A known limit (THREAT_MODEL.md, threat 9): no later line holds the last
+    line's hash, so a change to it breaks nothing, even after a restart."""
+    path = tmp_path / "a.jsonl"
+    write_log(path)
+    rows = lines(path)
+    record = json.loads(rows[-1])
+    record["decision"] = "allowed"
+    rows[-1] = json.dumps(record, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    path.write_bytes(b"".join(rows))
+    AuditLog(path, fsync=False).append("start")
+    assert verify_chain(path) == []
+
+
 def test_a_torn_last_line_is_recovered_not_reported_as_tampering(tmp_path: Path) -> None:
     path = tmp_path / "a.jsonl"
     write_log(path, 3)

@@ -1,9 +1,11 @@
 """Append-only, hash-chained JSONL audit log (ADR-007).
 
 Each line carries `prev`, the SHA-256 of the previous line's bytes, so an
-edited, inserted or deleted line breaks the chain. A chain shows tampering;
-it can't prevent someone who can rewrite the whole file from rebuilding it,
-and it can't show lines cut from the end. Shipping the log off the machine
+edited, inserted or deleted line breaks the chain, as long as a line follows
+it. A chain shows tampering; it can't prevent someone who can rewrite the
+whole file from rebuilding it, and it can't show lines cut or changed at the
+end: no later line holds their hash, and the next start chains on from the
+file as it finds it. Shipping the log off the machine
 would fix both, and is out of v1.
 
 A crash mid-write leaves a torn last line. The next start closes it, writes
