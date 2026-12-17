@@ -67,6 +67,20 @@ def test_tampering_breaks_the_chain(tmp_path: Path, tamper: str) -> None:
     assert verify_chain(path), f"{tamper} was not detected"
 
 
+def test_an_edit_to_the_last_line_goes_unnoticed(tmp_path: Path) -> None:
+    """A known limit (THREAT_MODEL.md, threat 9): no later line holds the last
+    line's hash, so a change to it breaks nothing, even after a restart."""
+    path = tmp_path / "a.jsonl"
+    write_log(path)
+    rows = lines(path)
+    record = json.loads(rows[-1])
+    record["decision"] = "allowed"
+    rows[-1] = json.dumps(record, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    path.write_bytes(b"".join(rows))
+    AuditLog(path, fsync=False).append("start")
+    assert verify_chain(path) == []
+
+
 def test_a_torn_last_line_is_recovered_not_reported_as_tampering(tmp_path: Path) -> None:
     path = tmp_path / "a.jsonl"
     write_log(path, 3)
@@ -87,6 +101,38 @@ def test_garbage_in_the_middle_is_tampering(tmp_path: Path) -> None:
     rows.insert(2, b"not json at all\n")
     path.write_bytes(b"".join(rows))
     assert any("not valid JSON" in p for p in verify_chain(path))
+
+
+@pytest.mark.parametrize("line", [b"[]\n", b'"text"\n', b"42\n"], ids=["list", "string", "number"])
+def test_a_line_of_json_that_isnt_an_object_is_tampering(tmp_path: Path, line: bytes) -> None:
+    path = tmp_path / "a.jsonl"
+    write_log(path)
+    rows = lines(path)
+    rows[2] = line
+    path.write_bytes(b"".join(rows))
+    assert any("not a log record" in p for p in verify_chain(path))
+
+
+def test_a_broken_line_before_a_non_object_line_is_reported(tmp_path: Path) -> None:
+    """The verifier looks at the line after a broken one for a recovery record."""
+    path = tmp_path / "a.jsonl"
+    write_log(path)
+    rows = lines(path)
+    rows[1:3] = [b"not json at all\n", b"[]\n"]
+    path.write_bytes(b"".join(rows))
+    problems = verify_chain(path)
+    assert any("not valid JSON" in p for p in problems) and any("not a log record" in p for p in problems)
+
+
+async def test_the_gateway_starts_whatever_line_the_log_holds(tmp_path: Path) -> None:
+    """A log edit can't keep the gateway down (app.py: _serve)."""
+    config = make_config(tmp_path)
+    write_log(config.audit.path)
+    rows = lines(config.audit.path)
+    rows[1] = b"[]\n"
+    config.audit.path.write_bytes(b"".join(rows))
+    async with running_gateway(config, in_memory(FakeUpstream())) as base, httpx2.AsyncClient() as http:
+        assert (await http.get(f"{base}/healthz")).status_code == 200
 
 
 def test_a_forwarded_call_without_a_result_is_reported(tmp_path: Path) -> None:
@@ -141,6 +187,12 @@ def test_cli_verify_log_exit_codes(tmp_path: Path) -> None:
     path.write_bytes(b"".join(rows))
     bad = CliRunner().invoke(cli, ["verify-log", str(path)])
     assert bad.exit_code == 1 and "the log was altered" in bad.stdout
+
+
+def test_cli_verify_log_says_when_it_cant_read_the_log(tmp_path: Path) -> None:
+    missing = CliRunner().invoke(cli, ["verify-log", str(tmp_path / "missing.jsonl")])
+    assert missing.exit_code == 2 and "can't read" in missing.stdout and missing.exception is not None
+    assert not isinstance(missing.exception, OSError)
 
 
 # --- the gateway side -------------------------------------------------------

@@ -12,6 +12,12 @@ from mcp_gateway.auth import CallerUser
 from mcp_gateway.proxy import Route
 
 
+def session_ids_in(scope: Scope) -> list[str]:
+    """Every Mcp-Session-Id header of a request, decoded as Starlette does."""
+    name = MCP_SESSION_ID_HEADER.encode()
+    return [value.decode("latin-1") for key, value in scope.get("headers", []) if key.lower() == name]
+
+
 class SessionGuard:
     """Keeps each MCP session to the key that opened it, in the HTTP layer:
     the SDK serves GET and DELETE on a session without calling a handler, so
@@ -34,7 +40,13 @@ class SessionGuard:
             await self.app(scope, receive, send)
             return
         caller = user.caller_id
-        session = dict(scope.get("headers", [])).get(MCP_SESSION_ID_HEADER.encode(), b"").decode()
+        sessions = session_ids_in(scope)
+        if len(sessions) > 1:
+            # The SDK acts on the first copy; judging any one of several would
+            # let a caller name another's session past this check.
+            await PlainTextResponse("one Mcp-Session-Id header at most", status_code=400)(scope, receive, send)
+            return
+        session = sessions[0] if sessions else ""
         if session and not route.may_use_session(session, caller):
             route.session_refused(caller)
             await PlainTextResponse("session not found", status_code=404)(scope, receive, send)
