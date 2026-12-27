@@ -1,6 +1,7 @@
 """The rules layer of the detector: hand-written patterns
 (`rules/injection.yaml`), matched against normalised text. Fast, precise and
-narrow; the model layer in `detect.py` does most of the catching.
+narrow; the model layer in `detect.py` does most of the catching. A
+deployment can add its own file (`detector.extra_rules`), read after these.
 """
 
 import hashlib
@@ -10,10 +11,32 @@ import unicodedata
 from pathlib import Path
 
 import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from mcp_gateway.detect import SCAN_IMPLEMENTATION, DetectorVerdict, text_for_scanning
 
 RULES_FILE = Path(__file__).parent / "rules" / "injection.yaml"
+# The first 12 hex digits of a rules file's SHA-256 go in the detector
+# version, so each audit line says which rules ran.
+VERSION_DIGEST_CHARS = 12
+
+CompiledRule = tuple[str, re.Pattern[str]]
+
+
+class RulesFileError(ValueError):
+    """A rules file that can't be read, parsed or compiled."""
+
+
+class _Rule(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str
+    pattern: str
+
+
+class _RulesFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    rules: list[_Rule]
+
 
 # Cyrillic and Greek letters that look like Latin ones, and the dotless i,
 # none of which NFKC folds (single-letter entries of Unicode's
@@ -37,12 +60,37 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", visible.translate(LOOK_ALIKES))
 
 
-class RulesDetector:
-    def __init__(self, path: Path = RULES_FILE) -> None:
+def load_rules(path: Path) -> tuple[list[CompiledRule], str]:
+    """A rules file's compiled patterns, and its digest for the version."""
+    try:
         raw = path.read_bytes()
-        spec = yaml.safe_load(raw)
-        self.rules = [(r["id"], re.compile(r["pattern"], re.IGNORECASE)) for r in spec["rules"]]
-        self.version = f"rules-{hashlib.sha256(raw).hexdigest()[:12]}-{SCAN_IMPLEMENTATION}"
+        spec = _RulesFile.model_validate(yaml.safe_load(raw))
+        rules = [(rule.id, re.compile(rule.pattern, re.IGNORECASE)) for rule in spec.rules]
+    except (OSError, yaml.YAMLError, ValidationError, re.error) as exc:
+        raise RulesFileError(f"{path}: {exc}") from exc
+    return rules, hashlib.sha256(raw).hexdigest()[:VERSION_DIGEST_CHARS]
+
+
+def _refuse_repeated_ids(rules: list[CompiledRule], path: Path) -> None:
+    """An audit line names the rules that matched, so each id must be one rule."""
+    ids = [rule_id for rule_id, _ in rules]
+    repeated = sorted({rule_id for rule_id in ids if ids.count(rule_id) > 1})
+    if repeated:
+        raise RulesFileError(f"{path}: rule ids already in use: {', '.join(repeated)}")
+
+
+class RulesDetector:
+    def __init__(self, path: Path = RULES_FILE, extra_rules: Path | None = None) -> None:
+        """`extra_rules`: a deployment's own rules file, or None for the
+        built-in rules alone (whose version is then unchanged)."""
+        self.rules, digest = load_rules(path)
+        version = f"rules-{digest}"
+        if extra_rules is not None:
+            added, added_digest = load_rules(extra_rules)
+            self.rules += added
+            _refuse_repeated_ids(self.rules, extra_rules)
+            version += f"-extra-{added_digest}"
+        self.version = f"{version}-{SCAN_IMPLEMENTATION}"
 
     def match(self, text: str) -> tuple[str, ...]:
         normalised = _normalise(text)

@@ -173,7 +173,7 @@ flowchart LR
 | Argument rule | A path prefix or a full-match pattern an argument must meet | `config.py: ArgRule` |
 | Prompt injection | Text in a tool's output (or description) written to make the model do something else | `THREAT_MODEL.md` |
 | Detector | What scans text for injections; its `version` is recorded on every result line | `detect.py: Detector` |
-| Rules layer | Hand-written patterns: fast, precise, narrow | `rules_layer.py: RulesDetector`, `rules/injection.yaml` |
+| Rules layer | Hand-written patterns: fast, precise, narrow. A deployment can add its own file (`detector.extra_rules`) | `rules_layer.py: RulesDetector`, `rules/injection.yaml` |
 | Model layer | ProtectAI's DeBERTa classifier, run locally with onnxruntime | `detect.py: ModelDetector` |
 | ONNX, onnxruntime | A file format for models, and the library that runs them on the CPU without PyTorch | `detect.py: ModelDetector` |
 | Threshold | The model's score at or above which text is flagged (0.999 in the example config) | `config.py: ModelSettings` |
@@ -221,6 +221,12 @@ flowchart LR
 - **Add an injection pattern:** edit `src/mcp_gateway/rules/injection.yaml`.
   Write it from the dev split only, then score the test split once
   (`mcp-gateway eval-detector --split test`).
+- **Add patterns for one deployment only:** point `detector.extra_rules` at
+  your own YAML file in the same format. Its rules run after the built-in
+  ones, its hash joins the detector version on every audit line
+  (`rules-<built-in>-extra-<yours>-s6`), and a missing file, bad pattern or
+  reused rule id stops the gateway at start
+  (`rules_layer.py: RulesDetector`). It needs `detector.rules: true`.
 - **Change the scan cap, or turn tool screening off:** `scan_cap_chars` and
   `scan_tool_descriptions` under `detector` in the config.
 - **Change the model's threshold, window cap or timeout:** `detector.model`

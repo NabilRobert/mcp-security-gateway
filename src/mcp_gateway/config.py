@@ -140,11 +140,21 @@ class DetectorSettings(_Model):
     """Both layers off is the measurement's `gateway-off` configuration."""
 
     rules: bool = True
+    # A deployment's own rules file (same format as `rules/injection.yaml`),
+    # read after the built-in rules; None means the built-in rules alone.
+    extra_rules: Path | None = None
     model: ModelSettings | None = None
     scan_cap_chars: Annotated[int, Field(ge=1)] = 262_144
     # Upstream tool definitions are untrusted too: a description is read by
     # the model like any tool output. A flagged tool is hidden and refused.
     scan_tool_descriptions: bool = True
+
+    @model_validator(mode="after")
+    def _extra_rules_need_the_rules_layer(self) -> Self:
+        # Ignoring rules the config names would quietly loosen detection.
+        if self.extra_rules is not None and not self.rules:
+            raise ValueError("detector.extra_rules needs detector.rules: true; turn the rules on or remove extra_rules")
+        return self
 
 
 class UpstreamSessionLimits(_Model):
