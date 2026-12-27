@@ -34,7 +34,7 @@ from mcp_gateway.config import ConfigError, DetectorSettings, GatewayConfig, Htt
 from mcp_gateway.detect import Detector, LayeredDetector, ModelDetector, StubDetector
 from mcp_gateway.proxy import Route
 from mcp_gateway.ratelimit import CallLimiter
-from mcp_gateway.rules_layer import RulesDetector
+from mcp_gateway.rules_layer import RulesDetector, RulesFileError
 from mcp_gateway.sessions import SessionGuard
 from mcp_gateway.tracing import configure_tracing, shutdown_tracing
 from mcp_gateway.upstreams import (
@@ -154,7 +154,10 @@ def build_detector(settings: DetectorSettings) -> Detector:
     configured with (Phase 4)."""
     layers: list[Detector] = []
     if settings.rules:
-        layers.append(RulesDetector())
+        try:
+            layers.append(RulesDetector(extra_rules=settings.extra_rules))
+        except RulesFileError as exc:
+            raise ConfigError(f"can't load the detector's rules: {exc}") from exc
     if settings.model is not None:
         try:
             layers.append(
