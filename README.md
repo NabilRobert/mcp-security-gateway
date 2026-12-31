@@ -15,7 +15,7 @@ filters out.
 | Auth | Bearer API keys, stored as SHA-256 hashes, checked before any MCP session exists (Starlette's auth middleware). An optional call limit per key (`rate_limit`, on the `limits` library) |
 | Policy | Per caller and route: allowed tools (deny by default), argument rules (path prefixes with `..` resolved, full-match patterns) |
 | Upstreams | HTTP or stdio; the gateway holds each server's own credential, so an agent's key opens only the gateway. Stateful stdio servers get one process per MCP session. A call's `_meta` (an app's delegation token, trace context) is forwarded unchanged, with the authenticated caller stamped in as `io.github.nabilrobert.mcp-gateway/caller` |
-| Detection | Every tool output (text and structured content) is read by pattern rules, then a local classifier (ProtectAI's DeBERTa prompt-injection model, ONNX on CPU). A flagged output is blocked (default), annotated, or logged. Tool descriptions are scanned too: a flagged tool is hidden and its calls refused |
+| Detection | Every tool output (text and structured content) is read by pattern rules, then a local classifier (ProtectAI's DeBERTa prompt-injection model, ONNX on CPU). A flagged output is blocked (default), annotated, or logged. Tool descriptions are scanned too: a flagged tool is hidden and its calls refused. A deployment can add its own rules file beside the built-in one (`detector.extra_rules`) |
 | Audit | Append-only JSONL with a hash chain, a line written *before* each call is forwarded; `mcp-gateway verify-log`. It records whether a call carried `_meta`, never what it held |
 | Tracing | Optional OpenTelemetry traces (OTLP/HTTP): one span per stage of a call under the MCP SDK's own, so an agent's trace runs through the gateway into the upstream. Outcomes and timings only, never arguments or outputs |
 
@@ -24,9 +24,10 @@ audit log it can't write all block the call. What it defends against, the
 evidence for each claim, and what it doesn't defend against are in the
 [threat model](THREAT_MODEL.md).
 
-It is deliberately small, so it can be read and checked. For production use,
-look at IBM ContextForge, Docker's MCP Gateway, Microsoft's MCP Gateway or
-Enkrypt's Secure MCP Gateway ([ADR-001](docs/adr/adr-001-build-small-gateway.md)).
+> [!NOTE]
+> It is deliberately small, so it can be read and checked. For production use,
+> look at IBM ContextForge, Docker's MCP Gateway, Microsoft's MCP Gateway or
+> Enkrypt's Secure MCP Gateway ([ADR-001](docs/adr/adr-001-build-small-gateway.md)).
 
 Part of a portfolio, with
 [MCP-backbone](https://github.com/NabilRobert/MCP-backbone) (the database
@@ -122,9 +123,10 @@ fixed beforehand, so the fp32 model stays
   little that's unseen. Rules + model catch about half, and wrongly block
   about 1 normal output in 40.
 
-**Not measured yet:** how often real models obey these injections, with
-and without the gateway. Those runs need a model budget. Until then, no
-number here should be read as "the gateway stops X% of injections".
+> [!IMPORTANT]
+> **Not measured yet:** how often real models obey these injections, with
+> and without the gateway. Those runs need a model budget. Until then, no
+> number here should be read as "the gateway stops X% of injections".
 
 ## Quick start
 
